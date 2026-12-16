@@ -1,9 +1,18 @@
 name: Update status badges
 
 on:
+  # Lancement principal : cron-job.org appelle l'API GitHub toutes les
+  # 30 min (minutes 07 et 37) avec source=cron-job.org.
+  # Lancement manuel possible depuis l'onglet Actions (source=manuel).
   workflow_dispatch:
+    inputs:
+      source:
+        description: "Origine du lancement"
+        required: false
+        default: "manuel"
 
   schedule:
+    # Planification GitHub conservée comme SECOURS si cron-job.org tombe.
     # Workflow principal F4MAJ : SEUL workflow planifié du dépôt.
     # Met à jour les 4 badges QRZ en un seul passage, deux fois par heure,
     # minutes 07 et 37 UTC (08h07/08h37 en hiver, 09h07/09h37 en été).
@@ -40,7 +49,7 @@ jobs:
 
       - name: Run context
         run: |
-          echo "Trigger: ${{ github.event_name }}"
+          echo "Trigger: ${{ github.event_name }} (source: ${{ inputs.source || 'planification GitHub' }})"
           echo "Start (UTC): $(date -u '+%Y-%m-%d %H:%M:%S')"
           echo "Start (Paris): $(TZ=Europe/Paris date '+%d/%m/%Y %H:%M:%S %Z')"
           echo "Branch: ${{ github.ref_name }}  Commit: ${GITHUB_SHA}"
@@ -57,7 +66,7 @@ jobs:
             fi
           fi
           {
-            echo "## Badges F4MAJ — exécution ${{ github.event_name }}"
+            echo "## Badges F4MAJ — exécution ${{ github.event_name }} (${{ inputs.source || 'planification GitHub' }})"
             echo "- Démarrage : $(TZ=Europe/Paris date '+%d/%m/%Y %H:%M') (heure française)"
             echo "- Badge météo publié avant cette exécution : ${age_line}"
           } >> "$GITHUB_STEP_SUMMARY"

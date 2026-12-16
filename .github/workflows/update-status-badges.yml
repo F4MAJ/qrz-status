@@ -4,22 +4,30 @@ on:
   workflow_dispatch:
 
   schedule:
-    # Workflow principal F4MAJ.
-    # Met à jour tous les badges QRZ dans un seul passage.
-    # Deux tentatives par heure : minute 07 et minute 37 UTC.
-    # Objectif : éviter les ratés et les conflits entre workflows séparés.
+    # Workflow principal F4MAJ : SEUL workflow planifié du dépôt.
+    # Met à jour les 4 badges QRZ en un seul passage, deux fois par heure,
+    # minutes 07 et 37 UTC (08h07/08h37 en hiver, 09h07/09h37 en été).
+    #
+    # Attention : GitHub ne garantit pas ces horaires. La documentation
+    # indique que les exécutions planifiées peuvent être retardées et même
+    # abandonnées en cas de forte charge. Le diagnostic du 16/12/2026 a montré
+    # qu'environ 9 exécutions planifiées par jour seulement démarraient
+    # (sur l'ensemble des workflows du dépôt).
     - cron: "7,37 * * * *"
 
 permissions:
   contents: write
 
+# Groupe partagé par TOUS les workflows qui publient des badges :
+# une seule publication à la fois, jamais d'annulation d'une exécution en cours.
 concurrency:
-  group: update-status-badges
+  group: qrz-badges-publish
   cancel-in-progress: false
 
 jobs:
   update-status-badges:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -30,31 +38,93 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Run context
+        run: |
+          echo "Trigger: ${{ github.event_name }}"
+          echo "Start (UTC): $(date -u '+%Y-%m-%d %H:%M:%S')"
+          echo "Start (Paris): $(TZ=Europe/Paris date '+%d/%m/%Y %H:%M:%S %Z')"
+          echo "Branch: ${{ github.ref_name }}  Commit: ${GITHUB_SHA}"
+          # Âge du badge météo publié AVANT cette exécution (détection des trous).
+          previous="$(grep -oE 'génération : [0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}' docs/meteo-f4maj.svg | head -1 | sed 's/génération : //')"
+          age_line="inconnu"
+          if [ -n "$previous" ]; then
+            iso="$(echo "$previous" | awk '{split($1,d,"/"); print d[3]"-"d[2]"-"d[1]" "$2}')"
+            age_min=$(( ( $(date +%s) - $(TZ=Europe/Paris date -d "$iso" +%s) ) / 60 ))
+            age_line="${previous} (il y a ${age_min} min)"
+            echo "Previous weather badge generation: ${age_line}"
+            if [ "$age_min" -gt 60 ]; then
+              echo "::warning title=Badge météo ancien::Le badge météo publié datait de ${age_min} min au démarrage de cette exécution (objectif < 60 min). Cause habituelle : exécutions planifiées non démarrées par GitHub."
+            fi
+          fi
+          {
+            echo "## Badges F4MAJ — exécution ${{ github.event_name }}"
+            echo "- Démarrage : $(TZ=Europe/Paris date '+%d/%m/%Y %H:%M') (heure française)"
+            echo "- Badge météo publié avant cette exécution : ${age_line}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Chaque badge est mis à jour indépendamment : une panne de l'un
+      # n'empêche ni les autres, ni la publication (continue-on-error).
+      # Un badge en échec garde son dernier fichier valide.
       - name: Update weather badge
+        id: weather
+        continue-on-error: true
         run: python scripts/update_weather_badge.py
 
       - name: Update propagation badge
+        id: propagation
+        continue-on-error: true
         run: python scripts/update_propagation_badge.py
 
       - name: Update D-STAR XLX933 badge
+        id: dstar
+        continue-on-error: true
         run: python scripts/update_dstar_badge.py
 
       - name: Update XLX208C badge
+        id: xlx208c
+        continue-on-error: true
         run: python scripts/update_xlx208c_badge.py
 
-      - name: Commit all badges if changed
+      # Ne publier un fichier que si c'est un SVG bien formé ; sinon restaurer
+      # la version du dépôt (protection contre un fichier corrompu).
+      - name: Validate SVG files
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for f in docs/meteo-f4maj.svg docs/propagation-f4maj.svg docs/dstar-f4maj.svg docs/xlx208c-f4maj.svg; do
+            if python -c "import sys, xml.etree.ElementTree as E; r=E.parse(sys.argv[1]).getroot(); sys.exit(0 if r.tag.endswith('svg') else 1)" "$f"; then
+              echo "SVG OK: $f"
+            else
+              echo "::error title=SVG invalide::$f invalide, version précédente restaurée."
+              git checkout -- "$f"
+            fi
+          done
 
-          git add docs/meteo-f4maj.svg
-          git add docs/propagation-f4maj.svg
-          git add docs/dstar-f4maj.svg
-          git add docs/xlx208c-f4maj.svg
+      - name: Commit and push changed badges
+        run: >
+          bash scripts/publish_badges.sh "Update all status badges"
+          docs/meteo-f4maj.svg docs/propagation-f4maj.svg
+          docs/dstar-f4maj.svg docs/xlx208c-f4maj.svg
 
-          if git diff --cached --quiet; then
-            echo "No badge change."
-          else
-            git commit -m "Update all status badges"
-            git push
+      # Bilan : l'exécution est marquée en échec (rouge) si un badge n'a pas
+      # pu être actualisé, APRÈS avoir publié ceux qui ont réussi.
+      - name: Report badge results
+        if: always()
+        run: |
+          {
+            echo ""
+            echo "| Badge | Résultat |"
+            echo "|---|---|"
+            echo "| Météo | ${{ steps.weather.outcome }} |"
+            echo "| Propagation | ${{ steps.propagation.outcome }} |"
+            echo "| D-STAR XLX933 | ${{ steps.dstar.outcome }} |"
+            echo "| D-STAR XLX208C | ${{ steps.xlx208c.outcome }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=""
+          [ "${{ steps.weather.outcome }}" = "success" ] || failed="$failed météo"
+          [ "${{ steps.propagation.outcome }}" = "success" ] || failed="$failed propagation"
+          [ "${{ steps.dstar.outcome }}" = "success" ] || failed="$failed XLX933"
+          [ "${{ steps.xlx208c.outcome }}" = "success" ] || failed="$failed XLX208C"
+          if [ -n "$failed" ]; then
+            echo "::error title=Badges non actualisés::${failed# } (dernier badge valide conservé)"
+            exit 1
           fi
+          echo "All four badges updated successfully."

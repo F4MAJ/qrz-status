@@ -1,19 +1,18 @@
 name: Update weather badge
 
 on:
+  # Déclenchement MANUEL uniquement (dépannage).
+  # La mise à jour automatique est assurée par update-status-badges.yml
+  # (planification supprimée ici le 16/12/2026 : doublons et écritures
+  # concurrentes ; GitHub ne démarrait de toute façon qu'une petite partie
+  # des exécutions planifiées du dépôt).
   workflow_dispatch:
-
-  schedule:
-    # Mise à jour météo automatique toutes les heures, minute 17 UTC.
-    # En France : environ xxh17, avec décalage selon heure été/hiver.
-    # La minute 17 évite le début d'heure, souvent plus chargé côté GitHub Actions.
-    - cron: "17 * * * *"
 
 permissions:
   contents: write
 
 concurrency:
-  group: update-weather-badge
+  group: qrz-badges-publish
   cancel-in-progress: false
 
 jobs:
@@ -33,15 +32,4 @@ jobs:
         run: python scripts/update_weather_badge.py
 
       - name: Commit weather badge if changed
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git add docs/meteo-f4maj.svg
-
-          if git diff --cached --quiet; then
-            echo "No weather badge change."
-          else
-            git commit -m "Update weather badge"
-            git push
-          fi
+        run: bash scripts/publish_badges.sh "Update weather badge" docs/meteo-f4maj.svg

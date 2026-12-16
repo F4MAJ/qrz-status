@@ -1,18 +1,18 @@
 name: Update XLX208C badge
 
 on:
+  # Déclenchement MANUEL uniquement (dépannage).
+  # La mise à jour automatique est assurée par update-status-badges.yml
+  # (planification supprimée ici le 16/12/2026 : doublons et écritures
+  # concurrentes ; GitHub ne démarrait de toute façon qu'une petite partie
+  # des exécutions planifiées du dépôt).
   workflow_dispatch:
-
-  schedule:
-    # Toutes les 10 minutes environ, décalé du badge XLX933
-    # Horaires en UTC
-    - cron: "7,17,27,37,47,57 * * * *"
 
 permissions:
   contents: write
 
 concurrency:
-  group: update-xlx208c-badge
+  group: qrz-badges-publish
   cancel-in-progress: false
 
 jobs:
@@ -32,15 +32,4 @@ jobs:
         run: python scripts/update_xlx208c_badge.py
 
       - name: Commit XLX208C badge if changed
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git add docs/xlx208c-f4maj.svg
-
-          if git diff --cached --quiet; then
-            echo "No XLX208C badge change."
-          else
-            git commit -m "Update XLX208C badge"
-            git push
-          fi
+        run: bash scripts/publish_badges.sh "Update XLX208C badge" docs/xlx208c-f4maj.svg

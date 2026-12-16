@@ -1,18 +1,18 @@
 name: Update D-STAR badge
 
 on:
+  # Déclenchement MANUEL uniquement (dépannage).
+  # La mise à jour automatique est assurée par update-status-badges.yml
+  # (planification supprimée ici le 16/12/2026 : doublons et écritures
+  # concurrentes ; GitHub ne démarrait de toute façon qu'une petite partie
+  # des exécutions planifiées du dépôt).
   workflow_dispatch:
-
-  schedule:
-    # Toutes les 10 minutes environ
-    # Horaires en UTC
-    - cron: "3,13,23,33,43,53 * * * *"
 
 permissions:
   contents: write
 
 concurrency:
-  group: update-dstar-badge
+  group: qrz-badges-publish
   cancel-in-progress: false
 
 jobs:
@@ -32,14 +32,4 @@ jobs:
         run: python scripts/update_dstar_badge.py
 
       - name: Commit badge if changed
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          if git diff --quiet docs/dstar-f4maj.svg; then
-            echo "No D-STAR badge change."
-          else
-            git add docs/dstar-f4maj.svg
-            git commit -m "Update D-STAR badge"
-            git push
-          fi
+        run: bash scripts/publish_badges.sh "Update D-STAR badge" docs/dstar-f4maj.svg

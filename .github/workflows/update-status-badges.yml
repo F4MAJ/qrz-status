@@ -41,6 +41,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        # Partir du dernier état de la branche (et non du commit de l'événement) :
+        # si une autre publication vient de passer, on repart de son résultat.
+        with:
+          ref: ${{ github.ref }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
